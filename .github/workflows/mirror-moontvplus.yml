@@ -2,8 +2,11 @@ name: Mirror MoonTVPlus
 
 # Manually replace this repository's tree with mtvpls/MoonTVPlus.
 # Preserved from this repo: config.json (video sources, also used as
-# INIT_CONFIG) and this workflow file itself, so it can be re-run to update.
-# Removed from upstream: Docker image workflows that trigger on push.
+# INIT_CONFIG) and .github/workflows/ untouched, because the Actions
+# GITHUB_TOKEN has no `workflows` permission and GitHub rejects any push
+# that creates, updates or deletes workflow files. This also keeps this
+# workflow file itself, so it can be re-run to update. Clean up the old
+# sync.yml / docker-image.yml manually in the GitHub web UI if desired.
 
 permissions:
   contents: write
@@ -43,9 +46,8 @@ jobs:
             https://github.com/mtvpls/MoonTVPlus.git /tmp/MoonTVPlus
           UPSTREAM_SHA="$(git -C /tmp/MoonTVPlus rev-parse --short HEAD)"
           echo "Upstream: mtvpls/MoonTVPlus@${UPSTREAM_SHA}"
-          rsync -a --delete --exclude '.git' /tmp/MoonTVPlus/ ./
-          rm -f .github/workflows/docker-image.yml \
-                .github/workflows/docker-image-lite.yml
+          rsync -a --delete --exclude '.git' \
+            --exclude '.github/workflows' /tmp/MoonTVPlus/ ./
           # Upstream does not bake INIT_CONFIG into the EdgeOne runtime env;
           # add it so the preserved video sources reach the deployed site.
           python3 - <<'PYEOF'
@@ -73,8 +75,7 @@ jobs:
                   1)
               c.write_text(t)
           PYEOF
-          git checkout HEAD -- config.json \
-            .github/workflows/mirror-moontvplus.yml
+          git checkout HEAD -- config.json
           git config user.name "github-actions[bot]"
           git config user.email \
             "41898282+github-actions[bot]@users.noreply.github.com"
