@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
 
     // 添加超时控制
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 120000); // 2分钟超时
+    const timeoutId = setTimeout(() => controller.abort(), 15000); // 15秒超时，避免不可用时长时间挂起
 
     try {
       const response = await fetch(apiUrl, {
@@ -104,13 +104,14 @@ export async function GET(request: NextRequest) {
       throw fetchError;
     }
   } catch (error) {
-    console.error('获取弹幕代理错误:', error);
+    // 弹幕属于可选增强；上游不可用时返回空弹幕列表
+    console.warn('获取弹幕不可用，已降级为空结果:', (error as Error).message);
     return NextResponse.json(
       {
         count: 0,
         comments: [],
       },
-      { status: 500 }
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

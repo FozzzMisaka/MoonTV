@@ -68,20 +68,20 @@ export async function GET(request: NextRequest) {
       throw fetchError;
     }
   } catch (error) {
-    console.error('获取剧集列表代理错误:', error);
+    // 弹幕属于可选增强；上游不可用时返回空剧集列表
+    console.warn('获取弹幕剧集不可用，已降级为空结果:', (error as Error).message);
     return NextResponse.json(
       {
-        errorCode: -1,
-        success: false,
-        errorMessage:
-          error instanceof Error ? error.message : '获取剧集列表失败',
+        errorCode: 0,
+        success: true,
+        errorMessage: '',
         bangumi: {
           bangumiId: '',
           animeTitle: '',
           episodes: [],
         },
       },
-      { status: 500 }
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

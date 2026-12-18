@@ -65,16 +65,17 @@ export async function POST(request: NextRequest) {
       throw fetchError;
     }
   } catch (error) {
-    console.error('自动匹配代理错误:', error);
+    // 弹幕属于可选增强；上游不可用时降级为“未匹配”
+    console.warn('弹幕匹配不可用，已降级为空结果:', (error as Error).message);
     return NextResponse.json(
       {
-        errorCode: -1,
-        success: false,
-        errorMessage: error instanceof Error ? error.message : '匹配失败',
+        errorCode: 0,
+        success: true,
+        errorMessage: '',
         isMatched: false,
         matches: [],
       },
-      { status: 500 }
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

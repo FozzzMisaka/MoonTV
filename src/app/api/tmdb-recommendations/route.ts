@@ -66,9 +66,15 @@ export async function GET(request: NextRequest) {
     const tmdbReverseProxy = config.SiteConfig.TMDBReverseProxy;
 
     if (!tmdbApiKey) {
+      // 未配置 TMDB 时属于可选增强功能未开启，返回空推荐而不是 500
       return NextResponse.json(
-        { error: 'TMDB API Key 未配置' },
-        { status: 500 }
+        {
+          configured: false,
+          recommendations: [],
+          tmdbId: null,
+          mediaType: null,
+        },
+        { status: 200, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -189,9 +195,16 @@ export async function GET(request: NextRequest) {
     );
   } catch (error) {
     console.error('获取 TMDB 推荐失败:', error);
+    // TMDB 为可选增强功能，网络不可达时降级为空推荐
     return NextResponse.json(
-      { error: '获取推荐失败' },
-      { status: 500 }
+      {
+        configured: false,
+        recommendations: [],
+        tmdbId: null,
+        mediaType: null,
+        error: '获取推荐失败',
+      },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

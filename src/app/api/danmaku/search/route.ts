@@ -63,15 +63,16 @@ export async function GET(request: NextRequest) {
       throw fetchError;
     }
   } catch (error) {
-    console.error('弹幕搜索代理错误:', error);
+    // 弹幕属于可选增强；上游（默认公共弹幕服）不可用时返回空结果，避免页面报错
+    console.warn('弹幕搜索不可用，已降级为空结果:', (error as Error).message);
     return NextResponse.json(
       {
-        errorCode: -1,
-        success: false,
-        errorMessage: error instanceof Error ? error.message : '搜索失败',
+        errorCode: 0,
+        success: true,
+        errorMessage: '',
         animes: [],
       },
-      { status: 500 }
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }
