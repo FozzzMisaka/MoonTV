@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 interface ScrollableRowProps {
   children: React.ReactNode;
   scrollDistance?: number;
+  bottomPadding?: string;
 }
 
 export default function ScrollableRow({
   children,
   scrollDistance = 1000,
+  bottomPadding = 'pb-12 sm:pb-14',
 }: ScrollableRowProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [showLeftScroll, setShowLeftScroll] = useState(false);
@@ -102,27 +104,29 @@ export default function ScrollableRow({
     >
       <div
         ref={containerRef}
-        className='flex space-x-6 overflow-x-auto scrollbar-hide pb-12 sm:pb-14'
+        className={`flex space-x-2 sm:space-x-4 overflow-x-auto scrollbar-hide py-1 sm:py-2 ${bottomPadding} px-4 sm:px-6`}
         onScroll={checkScroll}
       >
         {children}
       </div>
       {showLeftScroll && (
         <div
-          className={`hidden sm:flex absolute left-0 top-0 bottom-0 w-16 items-center justify-center z-50 transition-opacity duration-200 ${
+          className={`hidden sm:flex absolute left-0 top-0 bottom-0 w-16 items-center justify-center z-[600] transition-opacity duration-200 ${
             isHovered ? 'opacity-100' : 'opacity-0'
           }`}
           style={{
             background: 'transparent',
+            pointerEvents: 'none', // 允许点击穿透
           }}
         >
           <div
-            className='absolute inset-0'
-            onClick={(e) => e.stopPropagation()}
-          />
-          <div
             className='absolute inset-0 flex items-center justify-center'
-            style={{ top: '40%', bottom: '60%', left: '-4.5rem' }}
+            style={{
+              top: '40%',
+              bottom: '60%',
+              left: '-4.5rem',
+              pointerEvents: 'auto',
+            }}
           >
             <button
               onClick={handleScrollLeftClick}
@@ -136,20 +140,22 @@ export default function ScrollableRow({
 
       {showRightScroll && (
         <div
-          className={`hidden sm:flex absolute right-0 top-0 bottom-0 w-16 items-center justify-center z-50 transition-opacity duration-200 ${
+          className={`hidden sm:flex absolute right-0 top-0 bottom-0 w-16 items-center justify-center z-[600] transition-opacity duration-200 ${
             isHovered ? 'opacity-100' : 'opacity-0'
           }`}
           style={{
             background: 'transparent',
+            pointerEvents: 'none', // 允许点击穿透
           }}
         >
           <div
-            className='absolute inset-0'
-            onClick={(e) => e.stopPropagation()}
-          />
-          <div
             className='absolute inset-0 flex items-center justify-center'
-            style={{ top: '40%', bottom: '60%', right: '-4.5rem' }}
+            style={{
+              top: '40%',
+              bottom: '60%',
+              right: '-4.5rem',
+              pointerEvents: 'auto',
+            }}
           >
             <button
               onClick={handleScrollRightClick}
