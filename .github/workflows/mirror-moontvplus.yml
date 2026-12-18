@@ -1,0 +1,89 @@
+name: Mirror MoonTVPlus
+
+# Manually replace this repository's tree with mtvpls/MoonTVPlus.
+# Preserved from this repo: config.json (video sources, also used as
+# INIT_CONFIG) and this workflow file itself, so it can be re-run to update.
+# Removed from upstream: Docker image workflows that trigger on push.
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "MoonTVPlus branch or tag to mirror"
+        required: false
+        default: "main"
+        type: string
+
+concurrency:
+  group: mirror-moontvplus
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Replace tree with MoonTVPlus
+        env:
+          UPSTREAM_REF: ${{ inputs.upstream_ref }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "Run this workflow from the main branch." >&2
+            exit 1
+          fi
+          git clone --depth 1 --branch "${UPSTREAM_REF}" \
+            https://github.com/mtvpls/MoonTVPlus.git /tmp/MoonTVPlus
+          UPSTREAM_SHA="$(git -C /tmp/MoonTVPlus rev-parse --short HEAD)"
+          echo "Upstream: mtvpls/MoonTVPlus@${UPSTREAM_SHA}"
+          rsync -a --delete --exclude '.git' /tmp/MoonTVPlus/ ./
+          rm -f .github/workflows/docker-image.yml \
+                .github/workflows/docker-image-lite.yml
+          # Upstream does not bake INIT_CONFIG into the EdgeOne runtime env;
+          # add it so the preserved video sources reach the deployed site.
+          python3 - <<'PYEOF'
+          import pathlib
+          p = pathlib.Path('scripts/edgeone-build.mjs')
+          s = p.read_text()
+          if "'INIT_CONFIG'" not in s:
+              s = s.replace("  'PASSWORD',\n",
+                            "  'PASSWORD',\n  'INIT_CONFIG',\n"
+                            "  'CONFIG_SUBSCRIPTION_URL',\n", 1)
+              p.write_text(s)
+          # Fall back to the preserved config.json when INIT_CONFIG is unset,
+          # so the video sources work even without the env variable.
+          c = pathlib.Path('src/lib/config.ts')
+          t = c.read_text()
+          if 'bundledConfig' not in t:
+              t = t.replace(
+                  "import { AdminConfig } from './admin.types';",
+                  "import { AdminConfig } from './admin.types';\n"
+                  "import bundledConfig from '../../config.json';", 1)
+              t = t.replace(
+                  "const configSource = envConfig || configFile;",
+                  "const configSource =\n"
+                  "    envConfig || configFile || JSON.stringify(bundledConfig);",
+                  1)
+              c.write_text(t)
+          PYEOF
+          git checkout HEAD -- config.json \
+            .github/workflows/mirror-moontvplus.yml
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Already up to date with MoonTVPlus@${UPSTREAM_SHA}."
+            exit 0
+          fi
+          git commit -m "chore: replace MoonTV with MoonTVPlus (${UPSTREAM_SHA})"
+          git push origin HEAD:main
+          echo "Mirrored MoonTVPlus@${UPSTREAM_SHA} to main." \
+            >> "${GITHUB_STEP_SUMMARY}"
