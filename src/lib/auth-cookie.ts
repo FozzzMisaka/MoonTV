@@ -15,6 +15,7 @@ const STORAGE_TYPE =
     | 'kvrocks'
     | 'd1'
     | 'postgres'
+    | 'edgeone-kv'
     | undefined) || 'localstorage';
 
 export async function generateAuthSignature(

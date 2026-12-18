@@ -32,6 +32,7 @@ const STORAGE_TYPE =
     | 'd1'
     | 'postgres'
     | 'turso'
+    | 'edgeone-kv'
     | undefined) || 'localstorage';
 
 // 创建存储实例
@@ -83,6 +84,15 @@ function createStorage(): IStorage {
       // 复用 D1Storage（Turso 基于 libSQL/SQLite，SQL 语法完全兼容）
       const { D1Storage: TursoD1Storage } = require('./d1.db');
       return new TursoD1Storage(tursoAdapter);
+    case 'edgeone-kv':
+      // EdgeOne Pages KV 只能在边缘函数 / 服务端访问
+      if (typeof window !== 'undefined') {
+        throw new Error('EdgeOneKvStorage can only be used on the server side');
+      }
+      {
+        const { EdgeOneKvStorage } = require('./edgeone-kv.db');
+        return new EdgeOneKvStorage();
+      }
     case 'localstorage':
     default:
       // 浏览器端仍使用 localStorage；服务端 API（搜索、通知、源脚本等）

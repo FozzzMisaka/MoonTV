@@ -41,6 +41,8 @@ const runtimeEnvKeys = [
   'PASSWORD',
   'INIT_CONFIG',
   'CONFIG_SUBSCRIPTION_URL',
+  'SITE_BASE',
+  'MOONTV_KV_TOKEN',
   'NEXT_PUBLIC_STORAGE_TYPE',
   'UPSTASH_URL',
   'UPSTASH_TOKEN',
@@ -330,6 +332,116 @@ function buildMatcherFallbackSnippet(skipPaths) {
   }`;
 }
 
+
+
+const KV_PROXY_SOURCE = `
+async function __moontvResolveKv(context) {
+  function __isKv(b) {
+    return !!(b && typeof b.get === 'function' && typeof b.put === 'function');
+  }
+  try { if (typeof MOONTV_KV !== 'undefined' && __isKv(MOONTV_KV)) return MOONTV_KV; } catch (e) {}
+  try { if (typeof globalThis !== 'undefined' && __isKv(globalThis.MOONTV_KV)) return globalThis.MOONTV_KV; } catch (e) {}
+  try { if (context && context.env && __isKv(context.env.MOONTV_KV)) return context.env.MOONTV_KV; } catch (e) {}
+  try { if (typeof env !== 'undefined' && env && __isKv(env.MOONTV_KV)) return env.MOONTV_KV; } catch (e) {}
+  try { if (typeof getStore === 'function') { var s = getStore('MOONTV_KV'); if (__isKv(s)) return s; } } catch (e) {}
+  return null;
+}
+
+async function __moontvKvProxyHandle(request, context) {
+  try {
+    var __u = new URL(request.url);
+    if (__u.pathname !== '/__kv') return null;
+    var __json = function (obj, status) {
+      return new Response(JSON.stringify(obj), {
+        status: status || 200,
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'cache-control': 'no-store'
+        }
+      });
+    };
+    if (request.method !== 'POST') return __json({ ok: false, error: 'method not allowed' }, 405);
+    var __ctxEnv = (context && context.env) || {};
+    var __procEnv = (typeof process !== 'undefined' && process.env) || {};
+    var __expected = __ctxEnv.MOONTV_KV_TOKEN || __procEnv.MOONTV_KV_TOKEN || '';
+    var __token = request.headers.get('x-moontv-kv-token') || '';
+    if (!__expected || __token !== __expected) return __json({ ok: false, error: 'unauthorized' }, 401);
+    var __kv = __moontvResolveKv(context);
+    if (!__kv) {
+      return __json({
+        ok: false,
+        error: 'kv binding unavailable',
+        envKeys: Object.keys(__ctxEnv).filter(function (k) { return k.indexOf('KV') >= 0 || k.indexOf('MOONTV') >= 0; })
+      }, 503);
+    }
+    var __body = null;
+    try { __body = await request.json(); } catch (e) { return __json({ ok: false, error: 'invalid json' }, 400); }
+    var __op = String((__body && __body.op) || '');
+    if (__op === 'get') {
+      var __val = await __kv.get(String(__body.key));
+      if (__val === undefined || __val === null) return __json({ ok: true, value: null });
+      return __json({ ok: true, value: typeof __val === 'string' ? __val : String(__val) });
+    }
+    if (__op === 'put') {
+      await __kv.put(String(__body.key), String(__body.value === undefined || __body.value === null ? '' : __body.value));
+      return __json({ ok: true });
+    }
+    if (__op === 'delete') {
+      await __kv.delete(String(__body.key));
+      return __json({ ok: true });
+    }
+    if (__op === 'list') {
+      var __keys = [];
+      var __cursor = null;
+      var __pages = 0;
+      do {
+        var __opts = { prefix: String(__body.prefix || 'mtv_'), limit: 256 };
+        if (__cursor) __opts.cursor = __cursor;
+        var __res = await __kv.list(__opts);
+        var __arr = (__res && __res.keys) || [];
+        for (var i = 0; i < __arr.length; i += 1) {
+          var __k = __arr[i];
+          __keys.push(typeof __k === 'string' ? __k : (__k && __k.key));
+        }
+        __cursor = __res && __res.cursor;
+        __pages += 1;
+      } while (__cursor && __res && !__res.complete && __pages < 40);
+      return __json({ ok: true, keys: __keys });
+    }
+    return __json({ ok: false, error: 'unknown op' }, 400);
+  } catch (e) {
+    return new Response(JSON.stringify({ ok: false, error: 'kv proxy exception: ' + ((e && e.message) || String(e)) }), {
+      status: 500,
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+    });
+  }
+}
+`;
+
+function injectEdgeFunctionKvProxy(code) {
+  const callMarker = '/* moontv-kv-proxy-call */';
+  let output = code;
+  if (!output.includes('async function __moontvKvProxyHandle(')) {
+    output += '\n\n' + KV_PROXY_SOURCE + '\n';
+  }
+  if (!output.includes(callMarker)) {
+    const anchor =
+      'Object.assign(globalThis.process.env, context.env);\n          }';
+    if (output.includes(anchor)) {
+      output = output.replace(
+        anchor,
+        anchor +
+          '\n          ' +
+          callMarker +
+          '\n          {\n            const __moontvKvResp = await __moontvKvProxyHandle(request, context);\n            if (__moontvKvResp) return __moontvKvResp;\n          }'
+      );
+    } else {
+      console.warn('[edgeone-build] Unable to inject KV proxy call: anchor not found');
+    }
+  }
+  return output;
+}
+
 function patchEdgeFunctionEnvInjection() {
   const edgeFunctionPath = join(process.cwd(), '.edgeone', 'edge-functions', 'index.js');
   let code;
@@ -386,8 +498,10 @@ function patchEdgeFunctionEnvInjection() {
     console.warn('[edgeone-build] Unable to patch middleware matcher fallback: target not found');
   }
 
+  code = injectEdgeFunctionKvProxy(code);
+
   writeFileSync(edgeFunctionPath, code);
-  console.log('[edgeone-build] Patched edge function process.env injection');
+  console.log('[edgeone-build] Patched edge function process.env injection + KV proxy');
 }
 
 /**
@@ -645,9 +759,9 @@ function patchSsrNodeHandlerStatus() {
 
 const isInsideEdgeOneBuilder = process.env.NEXT_PRIVATE_STANDALONE === 'true';
 
-const command = isInsideEdgeOneBuilder
-  ? 'BUILD_TARGET=edgeone EDGEONE_PAGES=1 pnpm build'
-  : 'BUILD_TARGET=edgeone EDGEONE_PAGES=1 edgeone makers build';
+// Do not use POSIX-only `VAR=value command` prefixes: the same script runs on
+// Windows for local EdgeOne preview. Pass env through spawn options instead.
+const command = isInsideEdgeOneBuilder ? 'pnpm build' : 'edgeone makers build';
 
 const child = spawn(command, {
   stdio: 'inherit',
