@@ -3,12 +3,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 
 import { isAccessTokenInvalidated } from '@/lib/access-token-invalidation';
+import { handleEdgeOneKvProxy } from '@/lib/edgeone-kv-proxy';
 import { getAuthInfoFromCookie } from '@/lib/auth';
 import { TOKEN_CONFIG } from '@/lib/refresh-token';
 import { isTVModeEnabled, resolveLoginPath } from '@/lib/tv-mode';
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Internal EdgeOne Pages KV proxy for the Node SSR/API runtime. Must stay
+  // before auth redirects: the KV service authenticates with its own token.
+  if (pathname === '/__kv') {
+    return handleEdgeOneKvProxy(request);
+  }
 
   if (!isTVModeEnabled() && isTVModePath(pathname)) {
     return new NextResponse('Not Found', { status: 404 });
