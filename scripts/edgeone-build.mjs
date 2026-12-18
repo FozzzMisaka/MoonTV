@@ -656,6 +656,11 @@ const child = spawn(command, {
     ...process.env,
     BUILD_TARGET: 'edgeone',
     EDGEONE_PAGES: '1',
+    // EdgeOne builder has a tight memory ceiling; cap the V8 heap so GC
+    // runs early instead of the process being OOM-killed (exit code null).
+    NODE_OPTIONS:
+      process.env.NODE_OPTIONS || '--max-old-space-size=1536',
+    NEXT_TELEMETRY_DISABLED: '1',
   },
 });
 

@@ -36,6 +36,9 @@ const createNextConfig = (phase) => {
   const nextConfig = {
   // Cloudflare Pages 不支持 standalone，使用默认输出
   output: isEdgeBuild ? undefined : 'standalone',
+  // EdgeOne builder memory is tight; type checking after compile is a
+  // memory spike that gets the build OOM-killed. Types are checked in dev.
+  ...(isEdgeBuild ? { typescript: { ignoreBuildErrors: true } } : {}),
   eslint: {
     dirs: ['src'],
     // 在生产构建时忽略 ESLint 错误
@@ -67,6 +70,7 @@ const createNextConfig = (phase) => {
     instrumentationHook: process.env.NODE_ENV === 'production' && !isEdgeBuild,
     optimizePackageImports: optimizedPackageImports,
     webpackBuildWorker: !isEdgeBuild,
+    ...(isEdgeBuild ? { cpus: 1 } : {}),
     // Next 14.2 仍可能读取此字段；与 serverExternalPackages 保持一致
     serverComponentsExternalPackages: [
       '@libsql/client',
