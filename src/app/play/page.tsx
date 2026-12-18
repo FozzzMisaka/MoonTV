@@ -8664,9 +8664,28 @@ function PlayPageClient() {
                         } else if (statusCode) {
                           setVideoError(`HTTP ${statusCode} 错误`);
                         } else {
-                          // CORS 错误或其他网络错误
-                          // 如果是直链直连模式（URL 不含代理前缀），记录原始 URL 以便用户一键启用代理
-                          if (currentSourceRef.current === 'directplay' && !url.includes('/api/proxy-m3u8') && !url.includes('/api/proxy/vod/m3u8')) {
+                          // CORS 错误或其他网络错误（源站未返回状态码）
+                          const isAlreadyProxied =
+                            url.includes('/api/proxy-m3u8') ||
+                            url.includes('/api/proxy/vod/m3u8');
+                          if (!isAlreadyProxied && !proxyAttemptedRef.current) {
+                            // 自动切换到服务端 m3u8 代理重试一次：
+                            // 很多采集站不允许浏览器跨域直连，直连失败时走
+                            // /api/proxy-m3u8（会同步代理分片与密钥）通常即可播放。
+                            proxyAttemptedRef.current = true;
+                            setCorsFailedUrl(url);
+                            const tokenParam = proxyToken
+                              ? `&token=${encodeURIComponent(proxyToken)}`
+                              : '';
+                            const proxyUrl = `/api/proxy-m3u8?url=${encodeURIComponent(
+                              url
+                            )}&source=directplay${tokenParam}`;
+                            setVideoError(null);
+                            setIsVideoLoading(true);
+                            setVideoUrl(proxyUrl);
+                            return;
+                          }
+                          if (!isAlreadyProxied) {
                             setCorsFailedUrl(url);
                           }
                           setVideoError('无法访问视频源（可能是跨域限制或访问被拒绝）');
@@ -10947,7 +10966,7 @@ function PlayPageClient() {
             if (proxyAttemptedRef.current) {
               // 代理已经尝试过（走了 415→直连 的路径），直连也失败了，不再提供代理按钮
               setVideoError('视频无法在浏览器中播放（已尝试代理，格式不兼容）');
-            } else if (currentSourceRef.current === 'directplay' && !currentUrl.includes('/api/proxy-m3u8')) {
+            } else if (!currentUrl.includes('/api/proxy-m3u8')) {
               setCorsFailedUrl(currentUrl);
               setVideoError('视频播放失败');
             } else {

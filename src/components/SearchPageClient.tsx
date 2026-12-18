@@ -1377,6 +1377,8 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
         }`;
         const es = new EventSource(appendSpecialSourceParam(searchUrl));
         eventSourceRef.current = es;
+        let streamStarted = false;
+        let streamCompleted = false;
 
         es.onmessage = (event) => {
           if (!event.data) return;
@@ -1385,6 +1387,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
             if (currentQueryRef.current !== trimmed) return;
             switch (payload.type) {
               case 'start':
+                streamStarted = true;
                 setTotalSources(payload.totalSources || 0);
                 setCompletedSources(0);
                 break;
@@ -1421,6 +1424,7 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
                 setCompletedSources((prev) => prev + 1);
                 break;
               case 'complete':
+                streamCompleted = true;
                 setCompletedSources(payload.completedSources || totalSources);
                 // 完成前确保将缓冲写入
                 if (pendingResultsRef.current.length > 0) {
@@ -1458,7 +1462,6 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
         };
 
         es.onerror = () => {
-          setIsLoading(false);
           // 错误时也清空缓冲
           if (pendingResultsRef.current.length > 0) {
             const toAppend = pendingResultsRef.current;
@@ -1476,6 +1479,35 @@ export function SearchPageClient({ searchBase = '/search' }: { searchBase?: stri
           } catch {}
           if (eventSourceRef.current === es) {
             eventSourceRef.current = null;
+          }
+
+          // 流式接口在部分边缘运行时（如 EdgeOne）可能无法建立 SSE：
+          // 若连 start 事件都没收到，自动回退到普通 JSON 搜索接口。
+          if (!streamStarted && !streamCompleted && currentQueryRef.current === trimmed) {
+            const fallbackUrl = `/api/search?q=${encodeURIComponent(trimmed)}${
+              privateLibraryOnly ? '&privateOnly=1' : ''
+            }`;
+            fetch(appendSpecialSourceParam(fallbackUrl))
+              .then((response) => response.json())
+              .then((data) => {
+                if (currentQueryRef.current !== trimmed) return;
+                if (data.results && Array.isArray(data.results)) {
+                  const activeYearOrder =
+                    viewMode === 'agg' ? filterAgg.yearOrder : filterAll.yearOrder;
+                  const results: SearchResult[] =
+                    activeYearOrder === 'none'
+                      ? sortBatchForNoOrder(data.results as SearchResult[])
+                      : (data.results as SearchResult[]);
+                  setSearchResults(results);
+                  setCachedResults(trimmed, results);
+                  setTotalSources(1);
+                  setCompletedSources(1);
+                }
+              })
+              .catch(() => {})
+              .finally(() => setIsLoading(false));
+          } else {
+            setIsLoading(false);
           }
         };
       } else {

@@ -85,7 +85,13 @@ function createStorage(): IStorage {
       return new TursoD1Storage(tursoAdapter);
     case 'localstorage':
     default:
-      return null as unknown as IStorage;
+      // 浏览器端仍使用 localStorage；服务端 API（搜索、通知、源脚本等）
+      // 需要一个非空的存储对象，否则会因 this.storage === null 直接 500。
+      // 返回进程内兜底实现，保证这些接口在 localStorage 模式下可用。
+      {
+        const { getLocalFallbackStorage } = require('./local-fallback-storage');
+        return getLocalFallbackStorage();
+      }
   }
 }
 
